@@ -21,6 +21,28 @@ Poznań · July 2026
 
 ---
 
+### Run it
+
+Python 3, standard library only, nothing to install:
+
+```bash
+python harness/seam_audit.py
+python harness/check_bundle.py
+```
+
+**What a green run establishes.** The finite declaration the paper makes: the seam
+audit walks its named checks and emits the sealed certificate, and the bundle gate
+re-checks inventory, hygiene, execution and the mutation matrix over it. The counts
+in the summary line are the ones that actually ran — the gate prints what it
+counted, not a fixed number.
+
+**What it does not establish.** In the harness's own words: "The bundle verifies
+this finite declaration only. It does not certify a real synthetic, biological, or
+physical persistence claim" ([`harness/README.md`](harness/README.md)). The
+paper's argument is not machine-checked here; its finite instances are.
+
+---
+
 > ### *A state is what can be photographed.*
 > ### *Identity is what must survive the cut.*
 
