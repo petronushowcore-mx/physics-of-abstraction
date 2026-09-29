@@ -126,8 +126,14 @@ dependencies, no install:
 ```bash
 python harness/seam_audit.py        # → finite seam audit passed: 29 checks
 python -O harness/seam_audit.py     # same under -O: no check is a bare `assert`
-python harness/check_bundle.py      # → bundle checks passed: 14 gates, 4 mutations
+python harness/check_bundle.py      # → bundle checks passed: 13 gates, 4 mutations
 ```
+
+The current bundle validator reports 13 gates for the English-only checkout
+(14 when the optional Russian manuscript is present), including six self-tests.
+The article describes the earlier 14/15-gate battery with seven self-tests.
+The scientific audit's 29 checks, 182 typed histories and certificate are unchanged;
+the signed article is preserved.
 
 <table>
 <tr><td width="50%" valign="top">

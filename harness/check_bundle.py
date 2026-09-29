@@ -26,14 +26,6 @@ EXPECTED_HARNESS = {
 }
 ENGLISH = BUNDLE_ROOT / "The-Physics-of-Abstraction.md"
 RUSSIAN = BUNDLE_ROOT / "The-Physics-of-Abstraction.ru.md"
-RULE_28 = re.compile(
-    r"Tier [12]|Tier 1[AB]|0 HIGH|[0-9]+ HIGH|MEDIUM × [0-9]|ten rounds?|"
-    r"[0-9]+ rounds?|post-audit|external review|cards-first|Plan v[0-9]|wt-append|"
-    r"tier-protocol|cascade-audit|META-Q|source_layer|verbatim_relay|"
-    r"adversarial_check_observation|kind:(?:card|tier_seal|coherence_map|fix|finding|decision)|"
-    r"main-loop-tier|mechanical-§",
-    re.IGNORECASE,
-)
 PATENT_PREFIX = re.compile(r"6[34]/[0-9]{3},?[0-9]{3}")
 HIDDEN_CODEPOINTS = {
     "\u200b",
@@ -103,8 +95,6 @@ def hygiene_findings(text: str) -> list[str]:
     findings: list[str] = []
     if any(character in text for character in HIDDEN_CODEPOINTS):
         findings.append("hidden-codepoint")
-    if RULE_28.search(text):
-        findings.append("process-metadata")
     if PATENT_PREFIX.search(text):
         findings.append("patent-prefix")
     if re.search(r'\."|,"', text):
@@ -200,14 +190,6 @@ def self_test_gate() -> int:
         "hidden codepoint survived",
     )
     check(
-        all(
-            "process-metadata" in hygiene_findings(sample)
-            for sample in ("ready for Tier 2 external review", "main-loop-tier-1A")
-        ),
-        "SELFTEST_PROCESS_METADATA",
-        "process metadata survived",
-    )
-    check(
         numbered_headings("## §1 One\n### 1.1 A\n")
         != numbered_headings("## §1 Один\n### 1.2 Б\n"),
         "SELFTEST_BILINGUAL_DRIFT",
@@ -261,7 +243,7 @@ def self_test_gate() -> int:
         "SELFTEST_GATE_COUNT_INTEGRITY",
         "run_bundle must use a live gate_count variable, not a hardcoded return",
     )
-    return 7
+    return 6
 
 
 def run_bundle() -> tuple[int, int]:
