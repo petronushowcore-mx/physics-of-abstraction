@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -390,7 +391,8 @@ def run_audit() -> dict[str, object]:
         "snapshot must fail and audit-verdict view must succeed",
     )
     check(
-        acting_observation(GOOD) == acting_observation(BAD)
+        all(acting_observation(history) == trace(history) for history in all_histories)
+        and acting_observation(GOOD) == acting_observation(BAD)
         and audit_record(GOOD) != audit_record(BAD)
         and all(
             emit_from_membership(audit_record(history).membership)
@@ -398,14 +400,16 @@ def run_audit() -> dict[str, object]:
             for history in all_histories
         )
         and all(
-            tuple(zip(audit_record(history).seam_ids, audit_record(history).membership))
-            == tuple((seam.name, int(seam.admitted)) for seam in history)
+            audit_record(history).seam_ids == tuple(seam.name for seam in history)
+            and audit_record(history).membership
+            == tuple(int(seam.admitted) for seam in history)
             for history in all_histories
         ),
         "AUDIT_RECORD_SEPARATES",
-        "non-causal audit record must separate histories hidden from the acting view, "
-        "its membership emission must match the uninterrupted verdict on every history, "
-        "and each recorded seam must carry its own membership bit in order",
+        "the acting view must be the snapshot on every history, the non-causal audit "
+        "record must separate histories hidden from it, its membership emission must "
+        "match the uninterrupted verdict on every history, and the recorded seam "
+        "identifiers and membership bits must each equal the history's own, in order",
     )
 
     pq = (P_HISTORY, Q_HISTORY)
@@ -617,20 +621,26 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def write_certificate(destination: Path, payload: str) -> None:
     """Write ``payload`` to ``destination`` so that a failed write cannot damage it.
 
-    The text goes to a sibling file created exclusively in the destination's
-    directory. Only after that file is closed does ``os.replace`` move it onto the
-    destination, so a failure leaves any previous file there byte for byte as it
-    was. The sibling is removed on any error after it was created; a sibling that
-    already existed is never touched.
+    The text goes to a new file with a short random name, created exclusively in
+    the destination's directory, so neither a long destination name nor a file
+    left by an earlier process can stop the write. Only after that file is closed
+    does ``os.replace`` move it onto the destination, so a failure leaves any
+    previous file there byte for byte as it was. A file that already existed is
+    never touched: a name collision, at odds of one in 2**64, refuses instead.
+    After an error the new file is removed when that is possible; a removal that
+    fails is named on stderr and the original error is raised.
     """
-    sibling = destination.parent / f".{destination.name}.{os.getpid()}.tmp"
+    sibling = destination.parent / f".{secrets.token_hex(8)}.tmp"
     stream = sibling.open("x", encoding="utf-8", newline="\n")
     try:
         with stream:
             stream.write(payload)
         os.replace(sibling, destination)
     except BaseException:
-        sibling.unlink(missing_ok=True)
+        try:
+            sibling.unlink(missing_ok=True)
+        except OSError as error:
+            print(f"temporary file not removed: {sibling} ({error})", file=sys.stderr)
         raise
 
 

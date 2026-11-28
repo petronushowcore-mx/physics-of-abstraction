@@ -81,6 +81,18 @@ def failure_marker(action: Callable[[], object]) -> str | None:
     return None
 
 
+# Run with -c in front of an entry point: the process that executes the script
+# writes its optimisation level to standard error, then runs the script as
+# __main__ with the script's own arguments and directory, as `python script` does.
+ENTRY_LAUNCHER = (
+    "import os, runpy, sys; "
+    "sys.stderr.write('optimize=%d\\n' % sys.flags.optimize); "
+    "sys.argv = sys.argv[1:]; "
+    "sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0])); "
+    "runpy.run_path(sys.argv[0], run_name='__main__')"
+)
+
+
 def run(command: Sequence[str], cwd: Path = HERE) -> subprocess.CompletedProcess[str]:
     # errors="replace": a traceback from a control run may carry path bytes that
     # are not UTF-8; the audit's own output is ASCII and decodes unchanged.
@@ -263,7 +275,8 @@ def mutation_run(
         script = Path(directory) / "seam_audit.py"
         script.write_bytes(mutated.encode("utf-8"))
         result = run((sys.executable, str(script)), Path(directory))
-    check(result.returncode != 0, "MUTATION_SURVIVED", expected_marker)
+    # The last changed line names which of the mutations for one marker survived.
+    check(result.returncode != 0, "MUTATION_SURVIVED", f"{expected_marker} ({new.strip().splitlines()[-1].strip()})")
     check(
         own_check_failure(result, expected_marker),
         "MUTATION_WRONG_TOOTH",
@@ -332,6 +345,85 @@ def certificate_write_control(source: str, previous: bytes) -> None:
         "CERTIFICATE_WRITE_KEEPS_PREVIOUS",
         f"previous certificate kept: {kept}; files left: {left}",
     )
+
+
+def certificate_cleanup_control(source: str, previous: bytes) -> None:
+    """A failed removal of the temporary file must not replace a write failure."""
+    mutated = mutated_source(
+        mutated_source(
+            source,
+            "stream.write(payload)",
+            'stream.write(payload[:64]); raise OSError("injected write failure")',
+            "CERTIFICATE_CLEANUP_KEEPS_ERROR",
+        ),
+        "sibling.unlink(missing_ok=True)",
+        'raise PermissionError("injected cleanup failure")',
+        "CERTIFICATE_CLEANUP_KEEPS_ERROR",
+    )
+    with tempfile.TemporaryDirectory(prefix="seam-cleanup-") as directory:
+        root = Path(directory)
+        script = root / "seam_audit.py"
+        script.write_bytes(mutated.encode("utf-8"))
+        destination = root / "certificate.json"
+        destination.write_bytes(previous)
+        result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
+        kept = destination.read_bytes() == previous
+    lines = result.stderr.strip().splitlines()
+    check(
+        result.returncode != 0
+        and kept
+        and lines[-1:] == ["OSError: injected write failure"]
+        and any(line.startswith("temporary file not removed: ") for line in lines),
+        "CERTIFICATE_CLEANUP_KEEPS_ERROR",
+        f"previous certificate kept: {kept}; last line on stderr: {lines[-1:]}",
+    )
+
+
+def certificate_staging_control(source: str, sealed: bytes) -> None:
+    """A stale temporary file and a long destination name must not stop emission.
+
+    The copy of the audit fixes its process id at 4242, and a file named as a
+    staging name built from the destination name and that process id would be is
+    placed beside the destination. The emission must replace the previous file
+    with the sealed bytes and leave the stale file as it was. Where the platform
+    reports the directory's file-name limit, a destination name of exactly that
+    length must be published as well.
+    """
+    pinned = mutated_source(
+        source,
+        "def write_certificate(",
+        "os.getpid = lambda: 4242\n\n\ndef write_certificate(",
+        "CERTIFICATE_STAGING",
+    )
+    stale_body = b"left by an interrupted run\n"
+    with tempfile.TemporaryDirectory(prefix="seam-staging-") as directory:
+        root = Path(directory)
+        script = root / "seam_audit.py"
+        script.write_bytes(pinned.encode("utf-8"))
+        destination = root / "certificate.json"
+        destination.write_bytes(b"{}\n")
+        stale = root / ".certificate.json.4242.tmp"
+        stale.write_bytes(stale_body)
+        result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
+        left = sorted(path.name for path in root.iterdir())
+        check(
+            result.returncode == 0
+            and destination.read_bytes() == sealed
+            and stale.read_bytes() == stale_body
+            and left == [".certificate.json.4242.tmp", "certificate.json", "seam_audit.py"],
+            "CERTIFICATE_STAGING",
+            f"a stale file at the destination-and-process name: files left {left}; {result.stderr.strip()}",
+        )
+        limit = os.pathconf(root, "PC_NAME_MAX") if hasattr(os, "pathconf") else None
+        if limit is not None:
+            long_destination = root / ("c" * (limit - len(".json")) + ".json")
+            long_destination.write_bytes(b"{}\n")  # a name of the full length is valid here
+            result = run((sys.executable, str(script), "--emit-certificate", str(long_destination)), root)
+            check(
+                result.returncode == 0 and long_destination.read_bytes() == sealed,
+                "CERTIFICATE_STAGING",
+                f"a destination name of {limit} bytes was not published: {result.stderr.strip()}",
+            )
 
 
 SYNTHETIC_README = "clean text\n"
@@ -461,10 +553,10 @@ SELF_TESTS = (
 def self_test_gate() -> int:
     """Run every self-test of the bundle gate and return how many ran.
 
-    Five self-tests run their gate on a synthetic damaged input, which must raise
-    that gate's own marker, and on a clean input, which must pass. The gate-count
-    self-test runs the text gates with and without a Russian text and requires
-    two and three gates.
+    Five self-tests run gates on synthetic damaged inputs, which must raise each
+    gate's own marker, and on a clean input, which must pass; the inventory
+    self-test runs both inventory gates. The gate-count self-test runs the text
+    gates with and without a Russian text and requires two and three gates.
     """
     executed = 0
     for self_test in SELF_TESTS:
@@ -505,33 +597,29 @@ def run_bundle() -> tuple[int, int]:
     russian = RUSSIAN.read_text(encoding="utf-8") if bilingual else None
     gate_count += text_gates(english, readme, russian)
 
-    # --- Execution gate ---
+    # --- Execution gate: both entry points in ordinary and optimised Python. The
+    #     process that executes each entry point reports its own optimisation level,
+    #     and PYTHONOPTIMIZE=1 set here must not reach the ordinary runs ---
     expected = "finite seam audit passed: 29 checks"
-    commands = (
-        (sys.executable, str(HERE / "seam_audit.py")),
-        (sys.executable, "-O", str(HERE / "seam_audit.py")),
-        (sys.executable, str(HERE / "seam_transport.py")),
-        (sys.executable, "-O", str(HERE / "seam_transport.py")),
-    )
-    for command in commands:
-        result = run(command)
-        check(result.returncode == 0, "EXECUTION", result.stderr.strip())
-        check(result.stdout.strip() == expected, "EXECUTION_OUTPUT", result.stdout.strip())
-    # With PYTHONOPTIMIZE=1 in the caller's environment, the helper must still start
-    # a command without -O at level 0 and a command with -O at level 1.
     inherited = os.environ.get("PYTHONOPTIMIZE")
     os.environ["PYTHONOPTIMIZE"] = "1"
     try:
-        levels = tuple(
-            run((sys.executable, *flags, "-c", "import sys; print(sys.flags.optimize)")).stdout.strip()
-            for flags in ((), ("-O",))
-        )
+        for name in ("seam_audit.py", "seam_transport.py"):
+            for flags, level in (((), 0), (("-O",), 1)):
+                result = run((sys.executable, *flags, "-c", ENTRY_LAUNCHER, str(HERE / name)))
+                check(result.returncode == 0, "EXECUTION", result.stderr.strip())
+                check(result.stdout.strip() == expected, "EXECUTION_OUTPUT", result.stdout.strip())
+                reported = result.stderr.splitlines()[:1]
+                check(
+                    reported == [f"optimize={level}"],
+                    "EXECUTION_MODE",
+                    f"{name} with flags {list(flags)} reported {reported}, expected optimize={level}",
+                )
     finally:
         if inherited is None:
             os.environ.pop("PYTHONOPTIMIZE", None)
         else:
             os.environ["PYTHONOPTIMIZE"] = inherited
-    check(levels == ("0", "1"), "EXECUTION_MODE", f"optimisation levels {levels}, expected ('0', '1')")
     gate_count += 1
 
     # --- Certificate gate: the certificate written with --emit-certificate must
@@ -556,6 +644,8 @@ def run_bundle() -> tuple[int, int]:
     checked_in = json.loads(checked_in_bytes.decode("utf-8"))
     compare_certificate(generated, checked_in, generated_bytes, checked_in_bytes)
     certificate_write_control(source, checked_in_bytes)
+    certificate_cleanup_control(source, checked_in_bytes)
+    certificate_staging_control(source, checked_in_bytes)
     gate_count += 1
 
     # --- Mutation gate ---
@@ -622,6 +712,26 @@ def run_bundle() -> tuple[int, int]:
         (
             "return tuple(int(seam.admitted) for seam in history)",
             "return tuple(int(seam.admitted) for seam in reversed(history))",
+            "AUDIT_RECORD_SEPARATES",
+        ),
+        # A record with one seam identifier more than the history has seams, and one
+        # with a surplus membership bit: a pairing by position alone drops the extra one.
+        (
+            "return AuditRecord(trace(history), membership_word(history), seam_word(history))",
+            'return AuditRecord(trace(history), membership_word(history), seam_word(history) + ("ghost",))',
+            "AUDIT_RECORD_SEPARATES",
+        ),
+        (
+            "return AuditRecord(trace(history), membership_word(history), seam_word(history))",
+            "return AuditRecord(trace(history), membership_word(history) + (1,), seam_word(history))",
+            "AUDIT_RECORD_SEPARATES",
+        ),
+        # The acting view also shows the seam of every one-seam history; GOOD and BAD
+        # have two seams each, so only a comparison over the catalogue can see it.
+        (
+            "def acting_observation(history: History) -> tuple[str, ...]:\n    return trace(history)",
+            "def acting_observation(history: History) -> tuple[str, ...]:\n"
+            "    return trace(history) + (seam_word(history) if len(history) == 1 else ())",
             "AUDIT_RECORD_SEPARATES",
         ),
     )

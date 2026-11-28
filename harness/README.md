@@ -27,7 +27,7 @@ the bundle gate does this in a temporary directory and compares the bytes with
 Expected output from the bundle command:
 
 ```text
-bundle checks passed: 13 gates, 9 mutations
+bundle checks passed: 13 gates, 12 mutations
 ```
 
 `seam_transport.py` remains as a compatibility entry point and executes the
@@ -91,9 +91,11 @@ The reference audit:
 - checks both failure and success of finite fibre factorisation;
 - separates the snapshot view, the audit-only membership view, and the richer
   seam-identifier lineage view;
-- checks that the categorical emission computed from the membership word alone
-  equals the uninterrupted verdict on every enumerated history, and that each
-  recorded seam identifier carries its own membership bit, in order;
+- checks that the acting view equals the snapshot trace on every enumerated
+  history, that the categorical emission computed from the membership word alone
+  equals the uninterrupted verdict on every enumerated history, and that the
+  recorded seam identifiers and membership bits each equal the history's own, in
+  order and with nothing left over;
 - verifies terminal cancellation without uninterrupted persistence;
 - checks kernel completeness on the declared generator schemas in one sealed
   audit frame and exhibits a blind generator instrument with a false neutral
@@ -119,29 +121,40 @@ not an enforced process, API, causal, or security boundary.
 - required-file inventory, and LF-only line endings in the harness files and
   the manuscripts;
 - absence of bare Python `assert` statements;
-- ordinary and `python -O` execution of both entry points; the subprocess helper
-  drops an inherited `PYTHONOPTIMIZE`, and the gate requires optimisation levels
-  0 and 1 from a probe run with and without `-O` while `PYTHONOPTIMIZE=1` is set;
+- ordinary and `python -O` execution of both entry points; each runs through a
+  one-line launcher that writes the optimisation level of the executing process
+  to standard error and then runs the entry point as `__main__`, and the gate
+  requires levels 0 and 1 while `PYTHONOPTIMIZE=1` is set in the bundle's own
+  environment, which the subprocess helper drops;
 - byte equality of a certificate written with `--emit-certificate` and the
   sealed `seam_certificate.json`; this guards the sealed file against drift and
   does not confirm the audit by itself;
 - a write failure injected into a copy of the audit during emission must leave
   a previous certificate at the destination unchanged and no temporary file
   behind;
+- when removing the temporary file also fails after such a write failure, the
+  write failure must remain the reported error and the file must be named;
+- emission must replace a previous certificate when a stale file sits at the
+  name a staging file built from the destination name and process id would
+  take, and must leave that file as it was; where the platform reports a
+  file-name limit, a destination name of exactly that length must be published;
 - English required anchors (always-on);
 - English/Russian numbered-heading and display-math structure (when Russian
   is present);
 - hidden Unicode controls, patent-number prefixes and logical quote punctuation;
-- synthetic teeth for the gate itself: five run one gate on a damaged input and
-  on a clean one, including the English anchors gate without a Russian text, and
-  one checks that the live gate count follows the gates that ran;
-- nine scratch mutations that must be rejected: alphabet collapse,
+- synthetic teeth for the gate itself: five run gates on damaged inputs and on
+  a clean one (the inventory tooth runs both inventory gates), including the
+  English anchors gate without a Russian text, and one checks that the live gate
+  count follows the gates that ran;
+- twelve scratch mutations that must be rejected: alphabet collapse,
   destruction of the target-fibre witness, replacement of the complete generator
   instrument by a blind one, removal of the audit-membership signal, an empty
   time lift, an emission that reads only the first membership bit, a time-lift
-  constructor that shifts both stored times, and a membership word in reverse
-  order count as rejected only when the audit prints its own one-line failure
-  record for the expected marker; the ninth, a renamed `q` seam, passes the
+  constructor that shifts both stored times, a membership word in reverse
+  order, an audit record with a surplus seam identifier, one with a surplus
+  membership bit, and an acting view that shows the seam of every one-seam
+  history count as rejected only when the audit prints its own one-line failure
+  record for the expected marker; the twelfth, a renamed `q` seam, passes the
   audit, and the certificate comparison must reject it as `CERTIFICATE_DRIFT`;
 - and one negative control, run before the mutations: a copy of the audit that
   raises `OSError` carrying a forged failure record before any check must not
