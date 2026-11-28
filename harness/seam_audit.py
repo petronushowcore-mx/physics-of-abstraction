@@ -266,8 +266,12 @@ def strictly_time_typed(history: History) -> bool:
         return False
     lifted = lift_time_tags(history)
     # Exactly one lifted occurrence per position k: schema k, from time k to k + 1.
+    # The stored fields are read directly, so the expectation does not pass through
+    # the TimedSeam constructor that produced the occurrence.
     return len(lifted) == len(history) and all(
-        occurrence == TimedSeam(schema=history[k], source_time=k, target_time=k + 1)
+        type(occurrence) is TimedSeam
+        and (occurrence.schema, occurrence.source_time, occurrence.target_time)
+        == (history[k], k, k + 1)
         for k, occurrence in enumerate(lifted)
     )
 
@@ -392,10 +396,16 @@ def run_audit() -> dict[str, object]:
             emit_from_membership(audit_record(history).membership)
             == (GateEmission.ADMIT if uninterrupted(history) else GateEmission.REJECT)
             for history in all_histories
+        )
+        and all(
+            tuple(zip(audit_record(history).seam_ids, audit_record(history).membership))
+            == tuple((seam.name, int(seam.admitted)) for seam in history)
+            for history in all_histories
         ),
         "AUDIT_RECORD_SEPARATES",
         "non-causal audit record must separate histories hidden from the acting view, "
-        "and its membership emission must match the uninterrupted verdict on every history",
+        "its membership emission must match the uninterrupted verdict on every history, "
+        "and each recorded seam must carry its own membership bit in order",
     )
 
     pq = (P_HISTORY, Q_HISTORY)

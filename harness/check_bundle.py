@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -83,9 +84,13 @@ def failure_marker(action: Callable[[], object]) -> str | None:
 def run(command: Sequence[str], cwd: Path = HERE) -> subprocess.CompletedProcess[str]:
     # errors="replace": a traceback from a control run may carry path bytes that
     # are not UTF-8; the audit's own output is ASCII and decodes unchanged.
+    # The command's own flags choose the optimisation level: an inherited
+    # PYTHONOPTIMIZE would start the nominal ordinary-mode runs optimised.
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONOPTIMIZE"}
     return subprocess.run(
         list(command),
         cwd=cwd,
+        env=environment,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -512,6 +517,21 @@ def run_bundle() -> tuple[int, int]:
         result = run(command)
         check(result.returncode == 0, "EXECUTION", result.stderr.strip())
         check(result.stdout.strip() == expected, "EXECUTION_OUTPUT", result.stdout.strip())
+    # With PYTHONOPTIMIZE=1 in the caller's environment, the helper must still start
+    # a command without -O at level 0 and a command with -O at level 1.
+    inherited = os.environ.get("PYTHONOPTIMIZE")
+    os.environ["PYTHONOPTIMIZE"] = "1"
+    try:
+        levels = tuple(
+            run((sys.executable, *flags, "-c", "import sys; print(sys.flags.optimize)")).stdout.strip()
+            for flags in ((), ("-O",))
+        )
+    finally:
+        if inherited is None:
+            os.environ.pop("PYTHONOPTIMIZE", None)
+        else:
+            os.environ["PYTHONOPTIMIZE"] = inherited
+    check(levels == ("0", "1"), "EXECUTION_MODE", f"optimisation levels {levels}, expected ('0', '1')")
     gate_count += 1
 
     # --- Certificate gate: the certificate written with --emit-certificate must
@@ -585,6 +605,23 @@ def run_bundle() -> tuple[int, int]:
         (
             "return GateEmission.ADMIT if all(word) else GateEmission.REJECT",
             "return GateEmission.ADMIT if word[0] else GateEmission.REJECT",
+            "AUDIT_RECORD_SEPARATES",
+        ),
+        # The constructor shifts both stored times by one; an expectation built by the
+        # same constructor would shift with it.
+        (
+            "    source_time: int\n    target_time: int\n",
+            "    source_time: int\n    target_time: int\n\n"
+            "    def __post_init__(self) -> None:\n"
+            '        object.__setattr__(self, "source_time", self.source_time + 1)\n'
+            '        object.__setattr__(self, "target_time", self.target_time + 1)\n',
+            "STRICT_TIME_LIFT",
+        ),
+        # The membership word in reverse order: every bit stays, the pairing with the
+        # seam ids of a mixed history does not.
+        (
+            "return tuple(int(seam.admitted) for seam in history)",
+            "return tuple(int(seam.admitted) for seam in reversed(history))",
             "AUDIT_RECORD_SEPARATES",
         ),
     )

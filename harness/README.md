@@ -27,7 +27,7 @@ the bundle gate does this in a temporary directory and compares the bytes with
 Expected output from the bundle command:
 
 ```text
-bundle checks passed: 13 gates, 7 mutations
+bundle checks passed: 13 gates, 9 mutations
 ```
 
 `seam_transport.py` remains as a compatibility entry point and executes the
@@ -82,7 +82,8 @@ The reference audit:
 - exhaustively enumerates all 182 typed histories of length one through three
   over eight visible seam schemas; word position supplies the strict time lift,
   and every history must lift to exactly one occurrence per position `k`,
-  carrying schema `k` from time `k` to `k + 1`;
+  carrying schema `k` from time `k` to `k + 1`, read field by field rather than
+  through the constructor that built the occurrence;
 - verifies the shared-trace target fibre with one persistent and one
   non-persistent history;
 - computes the declared `H(L | Y)` and `H(J | Y)` values for the target,
@@ -91,7 +92,8 @@ The reference audit:
 - separates the snapshot view, the audit-only membership view, and the richer
   seam-identifier lineage view;
 - checks that the categorical emission computed from the membership word alone
-  equals the uninterrupted verdict on every enumerated history;
+  equals the uninterrupted verdict on every enumerated history, and that each
+  recorded seam identifier carries its own membership bit, in order;
 - verifies terminal cancellation without uninterrupted persistence;
 - checks kernel completeness on the declared generator schemas in one sealed
   audit frame and exhibits a blind generator instrument with a false neutral
@@ -114,9 +116,12 @@ not an enforced process, API, causal, or security boundary.
 
 `check_bundle.py` verifies:
 
-- required-file inventory and LF-only line endings across the bundle;
+- required-file inventory, and LF-only line endings in the harness files and
+  the manuscripts;
 - absence of bare Python `assert` statements;
-- ordinary and `python -O` execution of both entry points;
+- ordinary and `python -O` execution of both entry points; the subprocess helper
+  drops an inherited `PYTHONOPTIMIZE`, and the gate requires optimisation levels
+  0 and 1 from a probe run with and without `-O` while `PYTHONOPTIMIZE=1` is set;
 - byte equality of a certificate written with `--emit-certificate` and the
   sealed `seam_certificate.json`; this guards the sealed file against drift and
   does not confirm the audit by itself;
@@ -130,13 +135,14 @@ not an enforced process, API, causal, or security boundary.
 - synthetic teeth for the gate itself: five run one gate on a damaged input and
   on a clean one, including the English anchors gate without a Russian text, and
   one checks that the live gate count follows the gates that ran;
-- seven scratch mutations that must be rejected: alphabet collapse,
+- nine scratch mutations that must be rejected: alphabet collapse,
   destruction of the target-fibre witness, replacement of the complete generator
   instrument by a blind one, removal of the audit-membership signal, an empty
-  time lift, and an emission that reads only the first membership bit count as
-  rejected only when the audit prints its own one-line failure record for the
-  expected marker; the seventh, a renamed `q` seam, passes the audit, and the
-  certificate comparison must reject it as `CERTIFICATE_DRIFT`;
+  time lift, an emission that reads only the first membership bit, a time-lift
+  constructor that shifts both stored times, and a membership word in reverse
+  order count as rejected only when the audit prints its own one-line failure
+  record for the expected marker; the ninth, a renamed `q` seam, passes the
+  audit, and the certificate comparison must reject it as `CERTIFICATE_DRIFT`;
 - and one negative control, run before the mutations: a copy of the audit that
   raises `OSError` carrying a forged failure record before any check must not
   be credited as a detection. It is not counted as a mutation.
