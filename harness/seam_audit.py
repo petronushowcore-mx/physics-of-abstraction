@@ -199,6 +199,22 @@ def enumerate_histories(
     return by_length
 
 
+def extend_typed_words(
+    seams: Sequence[Seam], max_horizon: int
+) -> dict[int, frozenset[History]]:
+    """Typed words built by extension along matching endpoints, without the product filter."""
+    require(max_horizon >= 1, "max_horizon must be positive")
+    words: dict[int, frozenset[History]] = {1: frozenset((seam,) for seam in seams)}
+    for length in range(2, max_horizon + 1):
+        words[length] = frozenset(
+            word + (seam,)
+            for word in words[length - 1]
+            for seam in seams
+            if word[-1].dst == seam.src
+        )
+    return words
+
+
 def affine_grid_bijection(
     a: Fraction,
     b: Fraction,
@@ -315,11 +331,16 @@ def run_audit() -> dict[str, object]:
         "STRICT_TIME_LIFT",
         "every schema word must lift from position k to k+1",
     )
+    extended = extend_typed_words(ALPHABET, 3)
     check(
         all(well_typed(history) for history in all_histories)
-        and set(seam for history in all_histories for seam in history) == set(ALPHABET),
+        and set(seam for history in all_histories for seam in history) == set(ALPHABET)
+        and all(
+            len(set(histories)) == len(histories) and set(histories) == extended[length]
+            for length, histories in enumerated.items()
+        ),
         "EXHAUSTIVE_NONVACUOUS",
-        "enumeration must be typed and cover the full alphabet",
+        "enumeration must be typed, distinct and complete at every length, and cover the full alphabet",
     )
 
     admitted_generators = {seam.name for seam in ALPHABET if seam.admitted}
