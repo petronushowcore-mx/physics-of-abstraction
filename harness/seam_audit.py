@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -264,11 +265,10 @@ def strictly_time_typed(history: History) -> bool:
     if not well_typed(history):
         return False
     lifted = lift_time_tags(history)
-    return all(
-        seam.target_time == seam.source_time + 1 for seam in lifted
-    ) and all(
-        left.target_time == right.source_time
-        for left, right in zip(lifted, lifted[1:])
+    # Exactly one lifted occurrence per position k: schema k, from time k to k + 1.
+    return len(lifted) == len(history) and all(
+        occurrence == TimedSeam(schema=history[k], source_time=k, target_time=k + 1)
+        for k, occurrence in enumerate(lifted)
     )
 
 
@@ -329,7 +329,7 @@ def run_audit() -> dict[str, object]:
     check(
         all(strictly_time_typed(history) for history in all_histories),
         "STRICT_TIME_LIFT",
-        "every schema word must lift from position k to k+1",
+        "every schema word must lift to one occurrence per position k, from k to k+1",
     )
     extended = extend_typed_words(ALPHABET, 3)
     check(
@@ -388,10 +388,14 @@ def run_audit() -> dict[str, object]:
     check(
         acting_observation(GOOD) == acting_observation(BAD)
         and audit_record(GOOD) != audit_record(BAD)
-        and emit_from_membership(audit_record(GOOD).membership) == GateEmission.ADMIT
-        and emit_from_membership(audit_record(BAD).membership) == GateEmission.REJECT,
+        and all(
+            emit_from_membership(audit_record(history).membership)
+            == (GateEmission.ADMIT if uninterrupted(history) else GateEmission.REJECT)
+            for history in all_histories
+        ),
         "AUDIT_RECORD_SEPARATES",
-        "non-causal audit record must separate histories hidden from the acting view",
+        "non-causal audit record must separate histories hidden from the acting view, "
+        "and its membership emission must match the uninterrupted verdict on every history",
     )
 
     pq = (P_HISTORY, Q_HISTORY)
@@ -563,7 +567,8 @@ def run_audit() -> dict[str, object]:
             "snapshot_factors_terminal_recovery": False,
         },
         "pq_fibre": {
-            "lineage_labels": ["p", "q"],
+            # One entry per audited p/q history: its seam-id word, ids joined by single spaces.
+            "lineage_labels": [" ".join(seam_word(history)) for history in pq],
             "phase_binding_bits": binding_pq,
             "verdict_ambiguity_bits": verdict_pq,
             "membership_log_factors_lineage": False,
@@ -599,16 +604,33 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def write_certificate(destination: Path, payload: str) -> None:
+    """Write ``payload`` to ``destination`` so that a failed write cannot damage it.
+
+    The text goes to a sibling file created exclusively in the destination's
+    directory. Only after that file is closed does ``os.replace`` move it onto the
+    destination, so a failure leaves any previous file there byte for byte as it
+    was. The sibling is removed on any error after it was created; a sibling that
+    already existed is never touched.
+    """
+    sibling = destination.parent / f".{destination.name}.{os.getpid()}.tmp"
+    stream = sibling.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(payload)
+        os.replace(sibling, destination)
+    except BaseException:
+        sibling.unlink(missing_ok=True)
+        raise
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         certificate = run_audit()
         if args.emit_certificate is not None:
             payload = json.dumps(certificate, indent=2, sort_keys=True) + "\n"
-            with args.emit_certificate.open(
-                "w", encoding="utf-8", newline="\n"
-            ) as stream:
-                stream.write(payload)
+            write_certificate(args.emit_certificate, payload)
         print(f"finite seam audit passed: {certificate['check_count']} checks")
         return 0
     except (CheckFailure, ValueError) as exc:

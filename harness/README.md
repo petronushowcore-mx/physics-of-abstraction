@@ -19,10 +19,15 @@ Expected output from the first two commands:
 finite seam audit passed: 29 checks
 ```
 
+A plain run prints only this summary line. `python seam_audit.py
+--emit-certificate PATH` also writes the deterministic certificate to `PATH`;
+the bundle gate does this in a temporary directory and compares the bytes with
+`seam_certificate.json`.
+
 Expected output from the bundle command:
 
 ```text
-bundle checks passed: 13 gates, 4 mutations
+bundle checks passed: 13 gates, 7 mutations
 ```
 
 `seam_transport.py` remains as a compatibility entry point and executes the
@@ -35,19 +40,24 @@ A gate is one named validation section counted at runtime by a live
 are reported separately.
 
 The totals below describe the current validator. The manuscript records the
-earlier 14/15-gate bundle; the scientific audit and its certificate are unchanged.
+earlier 14/15-gate bundle with four mutations. The audit keeps its 29 named
+checks in the same order and its certificate byte for byte; `STRICT_TIME_LIFT`
+and `AUDIT_RECORD_SEPARATES` test more than they did when the manuscript was
+signed (see What is checked).
 
 English-only (Russian manuscript absent):
 
-- 6 self-test teeth (AST assert detection, hidden codepoint, bilingual
-  drift, inventory, English-armed-unconditionally
-  — a source inspection proving the English anchors gate sits outside
-  the bilingual branch, so it holds in any repository state —
-  gate-count integrity);
+- 6 self-test teeth. Five run their gate on a synthetic damaged input, which
+  must raise that gate's own marker, and on a clean input, which must pass:
+  bare-assert detection, hidden codepoints, bilingual heading drift, the
+  inventory gates (missing file, carriage return, absent manuscript), and the
+  English required anchors without a Russian text. The sixth, gate-count
+  integrity, requires the text gates to count two gates without a Russian text
+  and three with one;
 - 7 unconditional live gates (harness inventory, document inventory with LF
   check, bare-assert absence, public hygiene, English required anchors,
   execution of both entry points in ordinary and optimised Python,
-  certificate equality).
+  certificate equality and write safety).
 
 Total English-only: **13 gates**.
 
@@ -70,8 +80,9 @@ bilingual gate count.
 The reference audit:
 
 - exhaustively enumerates all 182 typed histories of length one through three
-  over eight visible seam schemas; word position supplies and verifies the strict
-  time lift from position `k` to `k + 1`;
+  over eight visible seam schemas; word position supplies the strict time lift,
+  and every history must lift to exactly one occurrence per position `k`,
+  carrying schema `k` from time `k` to `k + 1`;
 - verifies the shared-trace target fibre with one persistent and one
   non-persistent history;
 - computes the declared `H(L | Y)` and `H(J | Y)` values for the target,
@@ -79,6 +90,8 @@ The reference audit:
 - checks both failure and success of finite fibre factorisation;
 - separates the snapshot view, the audit-only membership view, and the richer
   seam-identifier lineage view;
+- checks that the categorical emission computed from the membership word alone
+  equals the uninterrupted verdict on every enumerated history;
 - verifies terminal cancellation without uninterrupted persistence;
 - checks kernel completeness on the declared generator schemas in one sealed
   audit frame and exhibits a blind generator instrument with a false neutral
@@ -104,17 +117,29 @@ not an enforced process, API, causal, or security boundary.
 - required-file inventory and LF-only line endings across the bundle;
 - absence of bare Python `assert` statements;
 - ordinary and `python -O` execution of both entry points;
-- equality of the generated certificate and `seam_certificate.json`;
+- byte equality of a certificate written with `--emit-certificate` and the
+  sealed `seam_certificate.json`; this guards the sealed file against drift and
+  does not confirm the audit by itself;
+- a write failure injected into a copy of the audit during emission must leave
+  a previous certificate at the destination unchanged and no temporary file
+  behind;
 - English required anchors (always-on);
 - English/Russian numbered-heading and display-math structure (when Russian
   is present);
 - hidden Unicode controls, patent-number prefixes and logical quote punctuation;
-- synthetic teeth for the gate itself (including a state-independent source
-  inspection that the English anchors gate is armed outside the bilingual
-  branch, and gate-count computation integrity);
-- and four scratch mutations that must be rejected: alphabet collapse,
+- synthetic teeth for the gate itself: five run one gate on a damaged input and
+  on a clean one, including the English anchors gate without a Russian text, and
+  one checks that the live gate count follows the gates that ran;
+- seven scratch mutations that must be rejected: alphabet collapse,
   destruction of the target-fibre witness, replacement of the complete generator
-  instrument by a blind one, and removal of the audit-membership signal.
+  instrument by a blind one, removal of the audit-membership signal, an empty
+  time lift, and an emission that reads only the first membership bit count as
+  rejected only when the audit prints its own one-line failure record for the
+  expected marker; the seventh, a renamed `q` seam, passes the audit, and the
+  certificate comparison must reject it as `CERTIFICATE_DRIFT`;
+- and one negative control, run before the mutations: a copy of the audit that
+  raises `OSError` carrying a forged failure record before any check must not
+  be credited as a detection. It is not counted as a mutation.
 
 To run only the synthetic gate teeth:
 

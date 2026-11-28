@@ -30,11 +30,12 @@ python harness/seam_audit.py
 python harness/check_bundle.py
 ```
 
-**What a green run establishes.** The finite declaration the paper makes: the seam
-audit walks its named checks and emits the sealed certificate, and the bundle gate
-re-checks inventory, hygiene, execution and the mutation matrix over it. The counts
-in the summary line are the ones that actually ran — the gate prints what it
-counted, not a fixed number.
+**What a green run establishes.** The finite declaration the paper makes: the plain
+seam audit run walks its named checks; `--emit-certificate PATH` writes the
+certificate that the bundle gate compares with the sealed
+`harness/seam_certificate.json`; and the bundle gate re-checks inventory, hygiene,
+execution and the mutation matrix. The counts in the summary line are the ones that
+actually ran — the gate prints what it counted, not a fixed number.
 
 **What it does not establish.** In the harness's own words: "The bundle verifies
 this finite declaration only. It does not certify a real synthetic, biological, or
@@ -126,14 +127,17 @@ dependencies, no install:
 ```bash
 python harness/seam_audit.py        # → finite seam audit passed: 29 checks
 python -O harness/seam_audit.py     # same under -O: no check is a bare `assert`
-python harness/check_bundle.py      # → bundle checks passed: 13 gates, 4 mutations
+python harness/check_bundle.py      # → bundle checks passed: 13 gates, 7 mutations
 ```
 
 The current bundle validator reports 13 gates for the English-only checkout
-(14 when the optional Russian manuscript is present), including six self-tests.
-The article describes the earlier 14/15-gate battery with seven self-tests.
-The scientific audit's 29 checks, 182 typed histories and certificate are unchanged;
-the signed article is preserved.
+(14 when the optional Russian manuscript is present), including six self-tests,
+and seven mutations. The article describes the earlier 14/15-gate battery with
+seven self-tests and four mutations. The audit keeps its 29 named checks in the
+same order, its 182 typed histories and its certificate byte for byte; two of the
+checks, `STRICT_TIME_LIFT` and `AUDIT_RECORD_SEPARATES`, now test more than they
+did when the article was signed (see `harness/README.md`). The signed article is
+preserved.
 
 <table>
 <tr><td width="50%" valign="top">
@@ -143,14 +147,18 @@ the signed article is preserved.
 Exhaustively enumerates **all 182 typed histories** of length one to three over eight declared seam
 schemas. Computes the declared conditional entropies from exact rational masses. Separates the
 snapshot / audit-verdict / audit-lineage views. Checks generator-level kernel completeness against a
-deliberately blind instrument. Emits a deterministic certificate.
+deliberately blind instrument. Writes a deterministic certificate when run with
+`--emit-certificate PATH`.
 
 </td><td width="50%" valign="top">
 
 **Why you can trust the audit**
 
-The bundle gate re-derives that certificate and compares it **byte for byte**. Then it applies four
-scratch mutations to the audit source — each of which **must** be rejected by its own marker.
+The bundle gate re-derives that certificate and compares it **byte for byte** with the sealed file.
+That comparison guards the sealed certificate against drift; it does not confirm the audit by
+itself. Then it applies seven scratch mutations to the audit source — each of which **must** be
+rejected by its own marker: six through the audit's own one-line failure record, and one, which
+the audit passes, through the certificate comparison.
 
 *An audit that cannot fail is not evidence.*
 
