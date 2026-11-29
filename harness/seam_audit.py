@@ -409,6 +409,8 @@ def run_audit() -> dict[str, object]:
             audit_record(history).seam_ids == tuple(seam.name for seam in history)
             and audit_record(history).membership
             == tuple(int(seam.admitted) for seam in history)
+            # exact integers, since 1.0 == 1 would let another numeric type through.
+            and all(type(bit) is int for bit in audit_record(history).membership)
             for history in all_histories
         ),
         "AUDIT_RECORD_SEPARATES",
@@ -416,7 +418,8 @@ def run_audit() -> dict[str, object]:
         "source followed by every seam's destination, on every history; the non-causal "
         "audit record must separate histories hidden from it, its membership emission "
         "must match the uninterrupted verdict on every history, and the recorded seam "
-        "identifiers and membership bits must each equal the history's own, in order",
+        "identifiers and membership bits must each equal the history's own, in order, "
+        "and every recorded bit must be an integer",
     )
 
     pq = (P_HISTORY, Q_HISTORY)

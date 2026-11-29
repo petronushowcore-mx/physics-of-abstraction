@@ -837,6 +837,14 @@ def run_bundle() -> tuple[int, int]:
             "return AuditRecord(trace(history), membership_word(history) + (1,), seam_word(history))",
             "AUDIT_RECORD_SEPARATES",
         ),
+        # The recorded membership bits as floats: each keeps its value, and numeric
+        # equality alone would accept the record.
+        (
+            "return AuditRecord(trace(history), membership_word(history), seam_word(history))",
+            "return AuditRecord(trace(history), tuple(float(bit) for bit in membership_word(history)), "
+            "seam_word(history))",
+            "AUDIT_RECORD_SEPARATES",
+        ),
         # The acting view also shows the seam of every one-seam history; GOOD and BAD
         # have two seams each, so only a comparison over the catalogue can see it.
         (

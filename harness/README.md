@@ -27,7 +27,7 @@ the bundle gate does this in a temporary directory and compares the bytes with
 Expected output from the bundle command:
 
 ```text
-bundle checks passed: 13 gates, 14 mutations
+bundle checks passed: 13 gates, 15 mutations
 ```
 
 `seam_transport.py` remains as a compatibility entry point and executes the
@@ -157,17 +157,17 @@ not an enforced process, API, causal, or security boundary.
   a clean one (the inventory tooth runs both inventory gates), including the
   English anchors gate without a Russian text, and one checks that the live gate
   count follows the gates that ran;
-- fourteen scratch mutations that must be rejected: alphabet collapse,
+- fifteen scratch mutations that must be rejected: alphabet collapse,
   destruction of the target-fibre witness, replacement of the complete generator
   instrument by a blind one, removal of the audit-membership signal, an empty
   time lift, an emission that reads only the first membership bit, a time-lift
   constructor that shifts both stored times, a time lift that stores both
   times as floats, a membership word in reverse
   order, an audit record with a surplus seam identifier, one with a surplus
-  membership bit, an acting view that shows the seam of every one-seam
+  membership bit, one whose membership bits are floats, an acting view that shows the seam of every one-seam
   history, and a snapshot trace in reverse order count as rejected only when
   the audit prints its own one-line failure record for the expected marker; the
-  fourteenth, a renamed `q` seam, passes the
+  fifteenth, a renamed `q` seam, passes the
   audit, and the certificate comparison must reject it as `CERTIFICATE_DRIFT`;
 - and one negative control, run before the mutations: a copy of the audit that
   raises `OSError` carrying a forged failure record before any check must not

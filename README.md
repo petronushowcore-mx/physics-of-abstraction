@@ -127,12 +127,12 @@ dependencies, no install:
 ```bash
 python harness/seam_audit.py        # → finite seam audit passed: 29 checks
 python -O harness/seam_audit.py     # same under -O: no check is a bare `assert`
-python harness/check_bundle.py      # → bundle checks passed: 13 gates, 14 mutations
+python harness/check_bundle.py      # → bundle checks passed: 13 gates, 15 mutations
 ```
 
 The current bundle validator reports 13 gates for the English-only checkout
 (14 when the optional Russian manuscript is present), including six self-tests,
-and fourteen mutations. The article describes the earlier 14/15-gate battery with
+and fifteen mutations. The article describes the earlier 14/15-gate battery with
 seven self-tests and four mutations. The audit keeps its 29 named checks in the
 same order, its 182 typed histories and its certificate byte for byte; two of the
 checks, `STRICT_TIME_LIFT` and `AUDIT_RECORD_SEPARATES`, now test more than they
@@ -156,8 +156,8 @@ deliberately blind instrument. Writes a deterministic certificate when run with
 
 The bundle gate re-derives that certificate and compares it **byte for byte** with the sealed file.
 That comparison guards the sealed certificate against drift; it does not confirm the audit by
-itself. Then it applies fourteen scratch mutations to the audit source — each of which **must** be
-rejected by its own marker: thirteen through the audit's own one-line failure record, and one, which
+itself. Then it applies fifteen scratch mutations to the audit source — each of which **must** be
+rejected by its own marker: fourteen through the audit's own one-line failure record, and one, which
 the audit passes, through the certificate comparison.
 
 *An audit that cannot fail is not evidence.*
