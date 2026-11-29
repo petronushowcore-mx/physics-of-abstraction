@@ -629,7 +629,9 @@ def write_certificate(destination: Path, payload: str) -> None:
     The text goes to a new file with a short random name, created exclusively in
     the destination's directory, so neither a long destination name nor a file
     left by an earlier process can stop the write; a draw equal to the
-    destination's own name is drawn again. Only after that file is closed does
+    destination's own name in any letter case is drawn again, because a
+    case-insensitive directory gives both spellings one entry. Only after that
+    file is closed does
     ``os.replace`` move it onto the destination, so a failure leaves any previous
     file there byte for byte as it was. A file that already existed is never
     touched: a draw that names one refuses instead, at odds of one in 2**64 for
@@ -639,7 +641,7 @@ def write_certificate(destination: Path, payload: str) -> None:
     """
     while True:
         sibling = destination.parent / f".{secrets.token_hex(8)}.tmp"
-        if sibling.name != destination.name:
+        if sibling.name.casefold() != destination.name.casefold():
             break
     stream = sibling.open("x", encoding="utf-8", newline="\n")
     try:

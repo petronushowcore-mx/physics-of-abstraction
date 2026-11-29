@@ -485,9 +485,13 @@ def name_limit(directory: Path) -> int | None:
 def certificate_name_control(source: str, sealed: bytes) -> None:
     """A destination named like a staging file must never be opened as one.
 
-    The copy draws the destination's own name first and a different name second.
-    A run stopped after the first byte must leave the destination absent; an
-    uninterrupted run must publish the sealed bytes there.
+    The copy draws the destination's own name first and a different name second,
+    once for a destination spelled as the draw and once for one that differs only
+    in letter case, which a case-insensitive directory treats as the same entry.
+    A run stopped after the first byte must leave the destination absent and only
+    the second draw's file behind; an uninterrupted run must publish the sealed
+    bytes there. The left-over name shows which draw the writer took, so the
+    letter-case case bites on a case-sensitive directory as well.
     """
     draws = (
         '_DRAWS = iter(("0123456789abcdef", "fedcba9876543210"))\n'
@@ -501,27 +505,28 @@ def certificate_name_control(source: str, sealed: bytes) -> None:
         "stream.write(payload[:1]); stream.flush(); os._exit(91)",
         "CERTIFICATE_STAGING_NAME",
     )
-    for body, stop in ((stopped, True), (pinned, False)):
-        with tempfile.TemporaryDirectory(prefix="seam-name-") as directory:
-            root = Path(directory)
-            script = root / "seam_audit.py"
-            script.write_bytes(body.encode("utf-8"))
-            destination = root / ".0123456789abcdef.tmp"
-            result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
-            published = destination.read_bytes() if destination.exists() else None
-            left = sorted(path.name for path in root.iterdir())
-        if stop:
-            good = (result.returncode == 91 and published is None
-                    and left == [".fedcba9876543210.tmp", "seam_audit.py"])
-        else:
-            good = (result.returncode == 0 and published == sealed
-                    and left == [".0123456789abcdef.tmp", "seam_audit.py"])
-        check(
-            good,
-            "CERTIFICATE_STAGING_NAME",
-            f"stopped run: {stop}; exit {result.returncode}; destination bytes: "
-            f"{None if published is None else len(published)}; files left: {left}",
-        )
+    for name in (".0123456789abcdef.tmp", ".0123456789ABCDEF.tmp"):
+        for body, stop in ((stopped, True), (pinned, False)):
+            with tempfile.TemporaryDirectory(prefix="seam-name-") as directory:
+                root = Path(directory)
+                script = root / "seam_audit.py"
+                script.write_bytes(body.encode("utf-8"))
+                destination = root / name
+                result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
+                published = destination.read_bytes() if destination.exists() else None
+                left = sorted(path.name for path in root.iterdir())
+            if stop:
+                good = (result.returncode == 91 and published is None
+                        and left == [".fedcba9876543210.tmp", "seam_audit.py"])
+            else:
+                good = (result.returncode == 0 and published == sealed
+                        and left == sorted([name, "seam_audit.py"]))
+            check(
+                good,
+                "CERTIFICATE_STAGING_NAME",
+                f"destination: {name}; stopped run: {stop}; exit {result.returncode}; destination bytes: "
+                f"{None if published is None else len(published)}; files left: {left}",
+            )
 
 
 SYNTHETIC_README = "clean text\n"

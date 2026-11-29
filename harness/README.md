@@ -145,7 +145,10 @@ not an enforced process, API, causal, or security boundary.
 - a destination whose name has the staging form must never be opened as the
   staging file: with the random draw fixed to the destination's own name and
   then to another, a run stopped after the first byte leaves the destination
-  absent, and an uninterrupted run publishes the sealed bytes there;
+  absent and only the second draw's file behind, and an uninterrupted run
+  publishes the sealed bytes there; the same holds for a destination that
+  differs from the first draw only in letter case, which a case-insensitive
+  directory treats as the same entry;
 - English required anchors (always-on);
 - English/Russian numbered-heading and display-math structure (when Russian
   is present);
