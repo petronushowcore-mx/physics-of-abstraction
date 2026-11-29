@@ -268,9 +268,11 @@ def strictly_time_typed(history: History) -> bool:
     lifted = lift_time_tags(history)
     # Exactly one lifted occurrence per position k: schema k, from time k to k + 1.
     # The stored fields are read directly, so the expectation does not pass through
-    # the TimedSeam constructor that produced the occurrence.
+    # the TimedSeam constructor that produced the occurrence; both times must be
+    # exact integers, since 0.0 == 0 would let another numeric type through.
     return len(lifted) == len(history) and all(
         type(occurrence) is TimedSeam
+        and type(occurrence.source_time) is int and type(occurrence.target_time) is int
         and (occurrence.schema, occurrence.source_time, occurrence.target_time)
         == (history[k], k, k + 1)
         for k, occurrence in enumerate(lifted)
@@ -627,10 +629,11 @@ def write_certificate(destination: Path, payload: str) -> None:
     """Write ``payload`` to ``destination`` so that a failed write cannot damage it.
 
     The text goes to a new file with a short random name, created exclusively in
-    the destination's directory, so neither a long destination name nor a file
-    left by an earlier process can stop the write; a draw equal to the
-    destination's own name in any letter case is drawn again, because a
-    case-insensitive directory gives both spellings one entry. Only after that
+    the destination's directory, so a long destination name cannot stop the
+    write; a draw equal to the destination's own name in any letter case is
+    drawn again, because a case-insensitive directory gives both spellings one
+    entry. A file left by an earlier process stops the write only when a draw
+    names it, as below. Only after that
     file is closed does
     ``os.replace`` move it onto the destination, so a failure leaves any previous
     file there byte for byte as it was. A file that already existed is never

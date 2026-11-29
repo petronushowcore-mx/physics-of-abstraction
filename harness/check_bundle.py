@@ -811,6 +811,13 @@ def run_bundle() -> tuple[int, int]:
             '        object.__setattr__(self, "target_time", self.target_time + 1)\n',
             "STRICT_TIME_LIFT",
         ),
+        # Both stored times as floats: they keep their positions, and numeric
+        # equality alone would accept them.
+        (
+            "TimedSeam(schema=seam, source_time=position, target_time=position + 1)",
+            "TimedSeam(schema=seam, source_time=float(position), target_time=float(position + 1))",
+            "STRICT_TIME_LIFT",
+        ),
         # The membership word in reverse order: every bit stays, the pairing with the
         # seam ids of a mixed history does not.
         (
