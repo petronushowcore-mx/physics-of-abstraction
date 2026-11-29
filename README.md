@@ -157,7 +157,7 @@ deliberately blind instrument. Writes a deterministic certificate when run with
 The bundle gate re-derives that certificate and compares it **byte for byte** with the sealed file.
 That comparison guards the sealed certificate against drift; it does not confirm the audit by
 itself. Then it applies fourteen scratch mutations to the audit source — each of which **must** be
-rejected by its own marker: twelve through the audit's own one-line failure record, and one, which
+rejected by its own marker: thirteen through the audit's own one-line failure record, and one, which
 the audit passes, through the certificate comparison.
 
 *An audit that cannot fail is not evidence.*
