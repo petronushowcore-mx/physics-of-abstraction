@@ -347,8 +347,34 @@ def certificate_write_control(source: str, previous: bytes) -> None:
     )
 
 
+# A stderr that fails its first write, as a closed pipe would, and then writes
+# through, so the audit's own report of the original error can still be read.
+FIRST_WRITE_FAILS = (
+    "class FirstWriteFails:\n"
+    "    def __init__(self, stream):\n"
+    "        self.stream, self.failed = stream, False\n"
+    "\n"
+    "    def write(self, text):\n"
+    "        if not self.failed:\n"
+    "            self.failed = True\n"
+    '            raise BrokenPipeError(32, "injected closed pipe")\n'
+    "        return self.stream.write(text)\n"
+    "\n"
+    "    def __getattr__(self, name):\n"
+    "        return getattr(self.stream, name)\n"
+    "\n"
+    "\n"
+)
+
+
 def certificate_cleanup_control(source: str, previous: bytes) -> None:
-    """A failed removal of the temporary file must not replace a write failure."""
+    """A failed removal of the temporary file must not replace a write failure.
+
+    The removal fails after an injected write failure. The write failure must stay
+    the reported error, the previous certificate must stay as it was, one temporary
+    file is left, and the warning must name that file. When stderr fails on the
+    warning itself, the write failure must still be the reported error.
+    """
     mutated = mutated_source(
         mutated_source(
             source,
@@ -360,34 +386,55 @@ def certificate_cleanup_control(source: str, previous: bytes) -> None:
         'raise PermissionError("injected cleanup failure")',
         "CERTIFICATE_CLEANUP_KEEPS_ERROR",
     )
-    with tempfile.TemporaryDirectory(prefix="seam-cleanup-") as directory:
-        root = Path(directory)
-        script = root / "seam_audit.py"
-        script.write_bytes(mutated.encode("utf-8"))
-        destination = root / "certificate.json"
-        destination.write_bytes(previous)
-        result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
-        kept = destination.read_bytes() == previous
-    lines = result.stderr.strip().splitlines()
-    check(
-        result.returncode != 0
-        and kept
-        and lines[-1:] == ["OSError: injected write failure"]
-        and any(line.startswith("temporary file not removed: ") for line in lines),
+    failing_warning = mutated_source(
+        mutated_source(
+            mutated,
+            "def write_certificate(",
+            FIRST_WRITE_FAILS + "def write_certificate(",
+            "CERTIFICATE_CLEANUP_KEEPS_ERROR",
+        ),
+        'raise PermissionError("injected cleanup failure")',
+        'sys.stderr = FirstWriteFails(sys.stderr); raise PermissionError("injected cleanup failure")',
         "CERTIFICATE_CLEANUP_KEEPS_ERROR",
-        f"previous certificate kept: {kept}; last line on stderr: {lines[-1:]}",
     )
+    for body, warning_written in ((mutated, True), (failing_warning, False)):
+        with tempfile.TemporaryDirectory(prefix="seam-cleanup-") as directory:
+            root = Path(directory)
+            script = root / "seam_audit.py"
+            script.write_bytes(body.encode("utf-8"))
+            destination = root / "certificate.json"
+            destination.write_bytes(previous)
+            result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
+            kept = destination.read_bytes() == previous
+            left = [path for path in root.iterdir() if path.suffix == ".tmp"]
+        lines = result.stderr.strip().splitlines()
+        named = len(left) == 1 and any(
+            line.startswith(f"temporary file not removed: {left[0]} (") for line in lines
+        )
+        check(
+            result.returncode != 0
+            and kept
+            and lines[-1:] == ["OSError: injected write failure"]
+            and len(left) == 1
+            and named == warning_written,
+            "CERTIFICATE_CLEANUP_KEEPS_ERROR",
+            f"warning writable: {warning_written}; previous certificate kept: {kept}; "
+            f"temporary files left: {[path.name for path in left]}; named: {named}; "
+            f"last line on stderr: {lines[-1:]}",
+        )
 
 
 def certificate_staging_control(source: str, sealed: bytes) -> None:
     """A stale temporary file and a long destination name must not stop emission.
 
-    The copy of the audit fixes its process id at 4242, and a file named as a
-    staging name built from the destination name and that process id would be is
-    placed beside the destination. The emission must replace the previous file
-    with the sealed bytes and leave the stale file as it was. Where the platform
-    reports the directory's file-name limit, a destination name of exactly that
-    length must be published as well.
+    The current writer draws a random staging name and never reads the process
+    id. The copy fixes the process id at 4242 and plants
+    ``.certificate.json.4242.tmp``, the name an earlier writer built from the
+    destination name and its process id, so a writer that went back to such
+    names would collide with the planted file. The emission must replace the
+    previous file with the sealed bytes and leave the stale file as it was.
+    Where the platform reports a usable file-name limit for the directory, a
+    destination name of exactly that length must be published as well.
     """
     pinned = mutated_source(
         source,
@@ -414,7 +461,7 @@ def certificate_staging_control(source: str, sealed: bytes) -> None:
             "CERTIFICATE_STAGING",
             f"a stale file at the destination-and-process name: files left {left}; {result.stderr.strip()}",
         )
-        limit = os.pathconf(root, "PC_NAME_MAX") if hasattr(os, "pathconf") else None
+        limit = name_limit(root)
         if limit is not None:
             long_destination = root / ("c" * (limit - len(".json")) + ".json")
             long_destination.write_bytes(b"{}\n")  # a name of the full length is valid here
@@ -424,6 +471,57 @@ def certificate_staging_control(source: str, sealed: bytes) -> None:
                 "CERTIFICATE_STAGING",
                 f"a destination name of {limit} bytes was not published: {result.stderr.strip()}",
             )
+
+
+def name_limit(directory: Path) -> int | None:
+    """The directory's file-name limit, or None where the platform gives no usable one."""
+    try:
+        limit = os.pathconf(directory, "PC_NAME_MAX")
+    except (AttributeError, OSError, ValueError):
+        return None
+    return limit if isinstance(limit, int) and limit > 16 else None
+
+
+def certificate_name_control(source: str, sealed: bytes) -> None:
+    """A destination named like a staging file must never be opened as one.
+
+    The copy draws the destination's own name first and a different name second.
+    A run stopped after the first byte must leave the destination absent; an
+    uninterrupted run must publish the sealed bytes there.
+    """
+    draws = (
+        '_DRAWS = iter(("0123456789abcdef", "fedcba9876543210"))\n'
+        "secrets.token_hex = lambda nbytes: next(_DRAWS)\n\n\n"
+        "def write_certificate("
+    )
+    pinned = mutated_source(source, "def write_certificate(", draws, "CERTIFICATE_STAGING_NAME")
+    stopped = mutated_source(
+        pinned,
+        "stream.write(payload)",
+        "stream.write(payload[:1]); stream.flush(); os._exit(91)",
+        "CERTIFICATE_STAGING_NAME",
+    )
+    for body, stop in ((stopped, True), (pinned, False)):
+        with tempfile.TemporaryDirectory(prefix="seam-name-") as directory:
+            root = Path(directory)
+            script = root / "seam_audit.py"
+            script.write_bytes(body.encode("utf-8"))
+            destination = root / ".0123456789abcdef.tmp"
+            result = run((sys.executable, str(script), "--emit-certificate", str(destination)), root)
+            published = destination.read_bytes() if destination.exists() else None
+            left = sorted(path.name for path in root.iterdir())
+        if stop:
+            good = (result.returncode == 91 and published is None
+                    and left == [".fedcba9876543210.tmp", "seam_audit.py"])
+        else:
+            good = (result.returncode == 0 and published == sealed
+                    and left == [".0123456789abcdef.tmp", "seam_audit.py"])
+        check(
+            good,
+            "CERTIFICATE_STAGING_NAME",
+            f"stopped run: {stop}; exit {result.returncode}; destination bytes: "
+            f"{None if published is None else len(published)}; files left: {left}",
+        )
 
 
 SYNTHETIC_README = "clean text\n"
@@ -646,6 +744,7 @@ def run_bundle() -> tuple[int, int]:
     certificate_write_control(source, checked_in_bytes)
     certificate_cleanup_control(source, checked_in_bytes)
     certificate_staging_control(source, checked_in_bytes)
+    certificate_name_control(source, checked_in_bytes)
     gate_count += 1
 
     # --- Mutation gate ---
@@ -732,6 +831,13 @@ def run_bundle() -> tuple[int, int]:
             "def acting_observation(history: History) -> tuple[str, ...]:\n    return trace(history)",
             "def acting_observation(history: History) -> tuple[str, ...]:\n"
             "    return trace(history) + (seam_word(history) if len(history) == 1 else ())",
+            "AUDIT_RECORD_SEPARATES",
+        ),
+        # The snapshot in reverse order: a reversal keeps every fibre and every
+        # entropy, so only an expectation written from the history's own fields sees it.
+        (
+            "    return (history[0].src,) + tuple(seam.dst for seam in history)",
+            "    return tuple(reversed((history[0].src,) + tuple(seam.dst for seam in history)))",
             "AUDIT_RECORD_SEPARATES",
         ),
     )

@@ -391,7 +391,11 @@ def run_audit() -> dict[str, object]:
         "snapshot must fail and audit-verdict view must succeed",
     )
     check(
-        all(acting_observation(history) == trace(history) for history in all_histories)
+        all(
+            acting_observation(history) == audit_record(history).snapshot
+            == (history[0].src, *(seam.dst for seam in history))
+            for history in all_histories
+        )
         and acting_observation(GOOD) == acting_observation(BAD)
         and audit_record(GOOD) != audit_record(BAD)
         and all(
@@ -406,9 +410,10 @@ def run_audit() -> dict[str, object]:
             for history in all_histories
         ),
         "AUDIT_RECORD_SEPARATES",
-        "the acting view must be the snapshot on every history, the non-causal audit "
-        "record must separate histories hidden from it, its membership emission must "
-        "match the uninterrupted verdict on every history, and the recorded seam "
+        "the acting view and the recorded snapshot must each be the history's first "
+        "source followed by every seam's destination, on every history; the non-causal "
+        "audit record must separate histories hidden from it, its membership emission "
+        "must match the uninterrupted verdict on every history, and the recorded seam "
         "identifiers and membership bits must each equal the history's own, in order",
     )
 
@@ -623,14 +628,19 @@ def write_certificate(destination: Path, payload: str) -> None:
 
     The text goes to a new file with a short random name, created exclusively in
     the destination's directory, so neither a long destination name nor a file
-    left by an earlier process can stop the write. Only after that file is closed
-    does ``os.replace`` move it onto the destination, so a failure leaves any
-    previous file there byte for byte as it was. A file that already existed is
-    never touched: a name collision, at odds of one in 2**64, refuses instead.
-    After an error the new file is removed when that is possible; a removal that
-    fails is named on stderr and the original error is raised.
+    left by an earlier process can stop the write; a draw equal to the
+    destination's own name is drawn again. Only after that file is closed does
+    ``os.replace`` move it onto the destination, so a failure leaves any previous
+    file there byte for byte as it was. A file that already existed is never
+    touched: a draw that names one refuses instead, at odds of one in 2**64 for
+    each file present under such a name. After an error the new file is removed
+    when that is possible; a removal that fails is named on stderr while stderr
+    can be written, and the original error is raised either way.
     """
-    sibling = destination.parent / f".{secrets.token_hex(8)}.tmp"
+    while True:
+        sibling = destination.parent / f".{secrets.token_hex(8)}.tmp"
+        if sibling.name != destination.name:
+            break
     stream = sibling.open("x", encoding="utf-8", newline="\n")
     try:
         with stream:
@@ -640,7 +650,10 @@ def write_certificate(destination: Path, payload: str) -> None:
         try:
             sibling.unlink(missing_ok=True)
         except OSError as error:
-            print(f"temporary file not removed: {sibling} ({error})", file=sys.stderr)
+            try:
+                print(f"temporary file not removed: {sibling} ({error})", file=sys.stderr)
+            except (OSError, ValueError):
+                pass  # the warning is advisory; the original error is raised below
         raise
 
 

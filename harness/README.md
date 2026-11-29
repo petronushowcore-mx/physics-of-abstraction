@@ -27,7 +27,7 @@ the bundle gate does this in a temporary directory and compares the bytes with
 Expected output from the bundle command:
 
 ```text
-bundle checks passed: 13 gates, 12 mutations
+bundle checks passed: 13 gates, 13 mutations
 ```
 
 `seam_transport.py` remains as a compatibility entry point and executes the
@@ -91,8 +91,9 @@ The reference audit:
 - checks both failure and success of finite fibre factorisation;
 - separates the snapshot view, the audit-only membership view, and the richer
   seam-identifier lineage view;
-- checks that the acting view equals the snapshot trace on every enumerated
-  history, that the categorical emission computed from the membership word alone
+- checks that the acting view and the recorded snapshot each equal the
+  history's first source followed by every seam's destination, written from
+  the history itself, on every enumerated history, that the categorical emission computed from the membership word alone
   equals the uninterrupted verdict on every enumerated history, and that the
   recorded seam identifiers and membership bits each equal the history's own, in
   order and with nothing left over;
@@ -133,11 +134,18 @@ not an enforced process, API, causal, or security boundary.
   a previous certificate at the destination unchanged and no temporary file
   behind;
 - when removing the temporary file also fails after such a write failure, the
-  write failure must remain the reported error and the file must be named;
+  write failure must remain the reported error, exactly one temporary file must
+  be left, and the warning must name that file; when stderr itself fails on
+  that warning, the write failure must still be the reported error;
 - emission must replace a previous certificate when a stale file sits at the
   name a staging file built from the destination name and process id would
   take, and must leave that file as it was; where the platform reports a
-  file-name limit, a destination name of exactly that length must be published;
+  usable file-name limit, a destination name of exactly that length must be
+  published;
+- a destination whose name has the staging form must never be opened as the
+  staging file: with the random draw fixed to the destination's own name and
+  then to another, a run stopped after the first byte leaves the destination
+  absent, and an uninterrupted run publishes the sealed bytes there;
 - English required anchors (always-on);
 - English/Russian numbered-heading and display-math structure (when Russian
   is present);
@@ -146,15 +154,16 @@ not an enforced process, API, causal, or security boundary.
   a clean one (the inventory tooth runs both inventory gates), including the
   English anchors gate without a Russian text, and one checks that the live gate
   count follows the gates that ran;
-- twelve scratch mutations that must be rejected: alphabet collapse,
+- thirteen scratch mutations that must be rejected: alphabet collapse,
   destruction of the target-fibre witness, replacement of the complete generator
   instrument by a blind one, removal of the audit-membership signal, an empty
   time lift, an emission that reads only the first membership bit, a time-lift
   constructor that shifts both stored times, a membership word in reverse
   order, an audit record with a surplus seam identifier, one with a surplus
-  membership bit, and an acting view that shows the seam of every one-seam
-  history count as rejected only when the audit prints its own one-line failure
-  record for the expected marker; the twelfth, a renamed `q` seam, passes the
+  membership bit, an acting view that shows the seam of every one-seam
+  history, and a snapshot trace in reverse order count as rejected only when
+  the audit prints its own one-line failure record for the expected marker; the
+  thirteenth, a renamed `q` seam, passes the
   audit, and the certificate comparison must reject it as `CERTIFICATE_DRIFT`;
 - and one negative control, run before the mutations: a copy of the audit that
   raises `OSError` carrying a forged failure record before any check must not
