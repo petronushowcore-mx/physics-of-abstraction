@@ -21,6 +21,8 @@ Poznań · July 2026
 
 ---
 
+> GitHub does not show all formulas of the paper correctly. [The article on petronus.eu](https://petronus.eu/blog/the-physics-of-abstraction/) shows all of them, and an unsigned PDF reading copy is in [reading-copies/](reading-copies/). The signed original is in the OSF deposit [10.17605/OSF.IO/QJ5BR](https://doi.org/10.17605/OSF.IO/QJ5BR).
+
 ### Run it
 
 Python 3, standard library only, nothing to install:
